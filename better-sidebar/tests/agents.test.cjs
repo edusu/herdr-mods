@@ -226,6 +226,15 @@ test("a done agent ranks as idle as soon as Herdr reports idle", () => {
   assert.equal(mod.rank(agent), 1);
 });
 
+test("an agent's time is Herdr's since, or this mod's own stamp when the core gives none", () => {
+  const { mod } = agents("priority");
+  mod.changed = { t1: { s: "idle", at: 5 } };
+  assert.equal(mod.since({ address: "t1", since: 9 }), 9);
+  assert.equal(mod.since({ address: "t1", since: null }), 5);
+  assert.equal(mod.since({ address: "t1" }), 5);
+  assert.equal(mod.since({ address: "t2", since: null }), 0);
+});
+
 test("agents sharing a tab use their own live terminal titles", () => {
   const { h, mod } = agents("grouped");
   const first = h.live.agents[0];

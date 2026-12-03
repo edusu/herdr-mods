@@ -232,7 +232,7 @@ export class Agents {
   }
 
   since(a) {
-    return this.changed[a.address]?.at ?? 0;
+    return a.since ?? this.changed[a.address]?.at ?? 0;
   }
 
   rank(a) {
