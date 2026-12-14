@@ -122,7 +122,7 @@ A mod can't change Herdr's pane header, which names a diff tab `better-changes`,
 "pane": { "header": { "content": { "mod": "better-changes" } } }
 ```
 
-Terminals look the same as with Herdr's header, plus one button on hover: copy the terminal's address (`t9`), to hand to an agent for `hc read` or `hc send`. It's a copy of Herdr's `pane` mod, so it won't pick up later changes to it.
+Terminals look the same as with Herdr's header. It's a copy of Herdr's `pane` mod, so it won't pick up later changes to it.
 
 ### Work on the mod
 

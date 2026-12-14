@@ -3,7 +3,7 @@
 // A layout turns it on with { "header": { "content": { "mod": "better-changes" } } }.
 import { div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { panes, props, run, theme, home, shared, notify } from "herdr";
+import { panes, props, run, theme, home, shared } from "herdr";
 
 function programIcon(program, size, color) {
   if (!program?.icon) return null;
@@ -19,7 +19,6 @@ function shortFolder(cwd) {
 }
 
 export const paneHeaderMethods = {
-  // `command` is an app command, or a function given the click's cx.
   paneButton(t, id, icon, command, args) {
     return div()
       .id(id)
@@ -29,8 +28,7 @@ export const paneHeaderMethods = {
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_click((_e, cx) => {
         cx.stop_propagation();
-        if (typeof command === "function") command(cx);
-        else run(command, args);
+        run(command, args);
       })
       .child(svg(`mods/better-changes/icons/${icon}.svg`).size(14));
   },
@@ -117,14 +115,6 @@ export const paneHeaderMethods = {
       .when(Boolean(this.hovered), (el) =>
         el
           .when(p.mod === "better-changes", (el) => el.child(this.FullFileButton()))
-          .when(Boolean(p.terminal), (el) =>
-            el.child(
-              this.paneButton(t, `ph-c-${pane}`, "copy", (cx) => {
-                cx.write_to_clipboard(p.terminal);
-                notify({ title: "Copied terminal address", body: p.terminal, timeout: 1600 });
-              }),
-            ),
-          )
           .child(
             this.paneButton(t, `ph-r-${pane}`, "split-right", "pane.split", {
               direction: "right",
