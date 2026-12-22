@@ -3,7 +3,7 @@
 //
 //   Claude Code / lantern-app - NEEDS YOU    title: whose, in which space, and its status
 //   Fix the login form                       tab: the tab, when it says more than the space
-//   Do you want to make this edit?           message: its question, or how its reply began
+//   Do you want to make this edit?           message: its question, or what it did
 
 export const WORDS = { blocked: "NEEDS YOU", done: "DONE" };
 // A message longer than this is cut at a word, about two lines of a banner.
@@ -20,6 +20,12 @@ const CHROME = /^\s*(?:[❯›>$]|[⏵✻※⎿]|\[hc\]|[─━═╌┄\-_\s]*$
 const PROMPT = /^\s*[❯›]\s/;
 // A reply's first line. Not a tool call such as "⏺ Bash(npm test)".
 const REPLY = /^\s*[⏺•●]\s+(?![\w.-]+\()/;
+// Claude Code indents its reply by two columns. What a plugin draws above the prompt starts at
+// the first column, or sits far to the right.
+const IN_REPLY = /^(?:\s{1,19}\S|[⏺•●])/;
+// How far right a box must start to be a companion's speech bubble over the reply, not the
+// agent's own dialog.
+const BUBBLE_COLUMN = 20;
 
 export function agentName(agent) {
   return agent.program?.name || agent.app || agent.title || agent.address;
@@ -40,7 +46,24 @@ export function tab(agent) {
 }
 
 function lines(screen) {
-  return (screen ?? "").replace(ANSI, "").split("\n");
+  let bubble = -1;
+  return (screen ?? "").replace(ANSI, "").split("\n").map((line) => {
+    const top = line.search(/╭─+╮\s*$/);
+    if (top >= BUBBLE_COLUMN) bubble = top;
+    if (bubble < 0 || !/[╭│╰]/.test(line[bubble] ?? "")) {
+      bubble = -1;
+      return line;
+    }
+    return line.slice(0, bubble);
+  });
+}
+
+// Where Claude Code's prompt box starts: a rule with the prompt under it. -1 without one.
+function promptBox(all) {
+  for (let i = all.length - 2; i >= 0; i--) {
+    if (/^─{3,}/.test(all[i]) && /^[❯!]/.test(all[i + 1])) return i;
+  }
+  return -1;
 }
 
 function clean(line) {
@@ -64,25 +87,30 @@ export function question(screen) {
   return null;
 }
 
-// How a finished agent's last reply began. Its end is the lowest line that isn't the prompt,
-// status bar or other chrome. It began at the last reply marker (⏺) above that, short of the
+// How a finished agent's last reply began. Its end is the lowest line above the prompt box that
+// isn't a status bar or other chrome. It began at the last reply marker (⏺) above that, short of the
 // person's own prompt line, or else where that paragraph began.
 export function result(screen) {
   const all = lines(screen);
-  let end = all.length - 1;
-  while (end >= 0 && (CHROME.test(all[end]) || !/\p{L}/u.test(all[end]))) end--;
+  const box = promptBox(all);
+  const chrome = (line) => CHROME.test(line) || !/\p{L}/u.test(line) || (box >= 0 && !IN_REPLY.test(line));
+  let end = (box >= 0 ? box : all.length) - 1;
+  while (end >= 0 && chrome(all[end])) end--;
   if (end < 0) return null;
   let start = end;
   while (start > 0 && all[start - 1].trim() && !PROMPT.test(all[start - 1])) start--;
   for (let i = end; i >= 0 && !PROMPT.test(all[i]); i--) {
     if (REPLY.test(all[i])) { start = i; break; }
   }
-  const text = all.slice(start, end + 1).map(clean).filter(Boolean).join(" ");
+  const text = all.slice(start, end + 1).map(clean).filter((line) => /[\p{L}\p{N}]/u.test(line)).join(" ");
   return text ? cut(text) : null;
 }
 
-export function message(agent, screen) {
-  return agent.status === "blocked" ? question(screen) : result(screen);
+// `reported` is the agent's own line about its state, when it gave one. It sums up a finished
+// turn better than the screen does; for one that needs you, the question on screen is exact.
+export function message(agent, screen, reported) {
+  const own = cut(clean(reported ?? "")) || null;
+  return agent.status === "blocked" ? question(screen) ?? own : own ?? result(screen);
 }
 
 // GNOME and other daemons read a notification's body as markup.
@@ -93,9 +121,9 @@ export function escapeMarkup(text) {
 // Everything a notification says. macOS shows the tab as its own line; Linux has only a title
 // and a body, so `body` starts with it there, joined by " · ": GNOME shows a banner's body on
 // one line, with a newline as a plain space.
-export function alert(agent, screen) {
+export function alert(agent, screen, reported) {
   const where = tab(agent);
-  const said = message(agent, screen);
+  const said = message(agent, screen, reported);
   return {
     title: title(agent),
     tab: where,

@@ -10,7 +10,7 @@ Nothing in Herdr's window. The mod renders an empty `div`, so its floating block
 
 - **Title:** `<name> / <space> - NEEDS YOU` or `<name> / <space> - DONE`, like `Claude Code / lantern-app - DONE`; `<name> - DONE` with no space name. The name is `program.name`, else `app`, `title` or the address.
 - **Tab:** the tab's name, or nothing when it's empty, named like the space, or only a number.
-- **Message:** for needs you, the question on the agent's screen; for finished, how its last reply began. Cut at a word to 140 characters, with `…`. Left out when there's none.
+- **Message:** for needs you, the question on the agent's screen; for finished, the summary the agent reported with its status, else how its last reply began. Cut at a word to 140 characters, with `…`. Left out when there's none.
 
 On macOS, the tab is the subtitle and the message the body, and alerts from one agent share a thread in Notification Centre. On Linux, the body is the tab, ` · `, then the message (GNOME shows a banner's body on one line, with a newline as a plain space), with `&`, `<` and `>` escaped, since daemons read it as markup; it has one action, `default` labelled Open, which most daemons run on a click.
 
@@ -26,10 +26,11 @@ Every 500ms, from `cx.timer.every`, never from render, it compares each agent's 
 - Agents present when the mod starts count as seen. A new agent posts on its first status if that's `blocked`. An agent that leaves is forgotten.
 - On macOS, the Dock badge counts blocked agents except sub-agents, and clears when none remain.
 
-To post, it reads the agent with `hc read <address> --lines 80` (a failed read is an empty screen), and `words.js` turns agent and screen into the words, after stripping ANSI codes:
+To post, it reads the agent with `hc read <address> --lines 80` (a failed read is an empty screen) and `hc get <address> --json` for `status.msg`, used only when `status.state` is still the agent's status. For `done` it asks every 500ms for up to 5 seconds until there is a `msg`, and posts nothing if the agent stops being `done` meanwhile. `words.js` turns agent, screen and message into the words, after stripping ANSI codes:
 
 - **Question:** the lowest line ending in `?`, without box sides (`│┃║|╭╰╮╯`) or leading markers (`>❯●○◆⏺•*-`), longer than 3 characters.
-- **Reply:** its end is the lowest line with a letter that isn't chrome: a prompt (`❯ › > $`), a line starting `⏵ ✻ ※ ⎿` or `[hc]`, a rule, or one holding `shift+tab`, `esc to `, `? for shortcuts`, `ctrl+<key> to` or `turn off with`/`turn off recaps`. Its start is the nearest reply marker above (`⏺ • ●` then a space, not a tool call like `⏺ Bash(`), searching no higher than the person's prompt line (`❯ ` or `› `), else the start of the end's paragraph. The lines between, cleaned, are joined with spaces.
+- **Companion:** a speech bubble (`╭──╮` starting at column 20 or later) is cut out of the lines it covers, before anything else is read.
+- **Reply:** Claude Code's prompt box, a rule at the first column with `❯` or `!` under it, and all below it are dropped. With a box, a line above it counts as chrome too when it starts at the first column without a reply marker, or is indented 20 columns or more. The reply's end is the lowest line with a letter that isn't chrome: a prompt (`❯ › > $`), a line starting `⏵ ✻ ※ ⎿` or `[hc]`, a rule, or one holding `shift+tab`, `esc to `, `? for shortcuts`, `ctrl+<key> to` or `turn off with`/`turn off recaps`. Its start is the nearest reply marker above (`⏺ • ●` then a space, not a tool call like `⏺ Bash(`), searching no higher than the person's prompt line (`❯ ` or `› `), else the start of the end's paragraph. The lines between, cleaned, are joined with spaces.
 
 Linux runs `sh -c 'setsid -f sh -c "$1" sh "$2" "$3" "$4" >/dev/null 2>&1 </dev/null'` with a script, the title, the body and `{"terminal":"<address>"}`, so `exec` answers at once and a click still works after its 30-second limit. The script runs `notify-send -a Herdr -i herdr-app -A default=Open -- title body`, which waits for the action; on `default` it runs `herdr-app do agent.focus <target>`, then, when `hyprctl` exists, `hyprctl dispatch 'hl.dsp.focus({ window = "class:^(herdr-app)$" })'`, which Hyprland 0.56's Lua config takes, or else `hyprctl dispatch focuswindow 'class:^(herdr-app)$'` for older Hyprland.
 

@@ -7,11 +7,11 @@ const path = require("node:path");
 const vm = require("node:vm");
 const root = path.join(__dirname, "../mods/better-alerts");
 
-function harness({ platform = "linux", settings = null, exec, screens = {}, checking = false } = {}) {
+function harness({ platform = "linux", settings = null, exec, screens = {}, statuses = {}, onSleep, checking = false } = {}) {
   const live = { agents: [], terminals: [], focused: null, active: true };
-  const ran = [], read = [], timers = [], warned = [], badges = [];
+  const ran = [], read = [], timers = [], warned = [], badges = [], slept = [];
   let settingsReads = 0;
-  const cx = { notify() {}, spawn(fn) { fn(cx); }, timer: { every: (ms, fn) => timers.push({ ms, fn }) } };
+  const cx = { notify() {}, sleep: async (ms) => { slept.push(ms); onSleep?.(slept.length, live); }, spawn(fn) { fn(cx); }, timer: { every: (ms, fn) => timers.push({ ms, fn }) } };
   const context = {
     View: class {},
     div: () => ({ kind: "div" }),
@@ -22,7 +22,7 @@ function harness({ platform = "linux", settings = null, exec, screens = {}, chec
     appHome: () => "/app",
     checking: () => checking,
     setBadge: (text) => badges.push(text),
-    hc: async (args) => (read.push(args), screens[args[1]] == null ? { code: 1, stdout: "", stderr: "no such terminal" } : { code: 0, stdout: screens[args[1]], stderr: "" }),
+    hc: async (args) => args[0] === "get" ? { code: 0, stdout: JSON.stringify({ status: statuses[args[1]] ?? null }), stderr: "" } : (read.push(args), screens[args[1]] == null ? { code: 1, stdout: "", stderr: "no such terminal" } : { code: 0, stdout: screens[args[1]], stderr: "" }),
     readTextFile: async () => {
       settingsReads++;
       return settings ? JSON.stringify({ settings }) : null;
@@ -52,7 +52,7 @@ function harness({ platform = "linux", settings = null, exec, screens = {}, chec
   const tick = async () => { timers.forEach((t) => t.fn(cx)); await settle(); };
   // The notifications posted: [title, body, target] from the detached script's arguments.
   const posted = () => ran.map((r) => r.slice(-3)).map(([title, body, target]) => ({ title, body, target: JSON.parse(target) }));
-  return { live, ran, read, timers, warned, badges, get settingsReads() { return settingsReads; }, agent, start, tick, posted, cx, context };
+  return { live, ran, read, timers, warned, badges, slept, get settingsReads() { return settingsReads; }, agent, start, tick, posted, cx, context };
 }
 function settle() {
   return new Promise((done) => setImmediate(done));
@@ -236,11 +236,12 @@ test("the body says the tab, then what the agent asked or how its reply began, s
   h.live.agents = [h.agent("t1", "done"), h.agent("t2", "blocked", { tab_name: "lantern-app" })];
   h.live.active = false;
   await h.tick();
+  // The finished one comes second: it waits for a summary first.
   assert.deepEqual(h.posted().map((p) => p.body), [
-    "Fix the login form · All 42 tests pass. The form now checks that a &lt; b &amp; c.",
     "",
+    "Fix the login form · All 42 tests pass. The form now checks that a &lt; b &amp; c.",
   ]);
-  assert.equal(JSON.stringify(h.read), JSON.stringify([["read", "t1", "--lines", "80"], ["read", "t2", "--lines", "80"]]));
+  assert.equal(JSON.stringify(h.read), JSON.stringify([["read", "t2", "--lines", "80"], ["read", "t1", "--lines", "80"]]));
 });
 
 test("the title says whose, in which space, and its status; the tab says more than the space or nothing", () => {
@@ -281,6 +282,63 @@ test("a finished reply is read from its start, under the person's prompt, past t
   assert.equal(c.result("old line\n\nDone. Two files\nchanged.\n$ \n"), "Done. Two files changed.");
   assert.equal(c.result("───\n❯ \n"), null);
   assert.equal(c.result(""), null);
+});
+
+test("status lines, plugins and a companion around the prompt never pass for the reply", () => {
+  const { context: c } = harness();
+  const rule = "─".repeat(98);
+  const below = [
+    "✻ Churned for 41s · done 16:09" + " ".repeat(74) + "\\",
+    "Cache   ▮▮▮▮▮  98% (1.2M/1.2M) warm 58:45 [ Keep warm ]",
+    " ".repeat(72) + "✔ Update installed · /restart to apply",
+    rule + "    .----.", "❯ yes, do both" + " ".repeat(87) + "( ×  × )", rule + "   (______)",
+    "  ctx 64% │ 5h 12% │ main │ ~/lantern-app          /\\/\\/\\/\\",
+    "  ⏵⏵ auto mode on (shift+tab to cycle)             octopus",
+  ];
+  const bubble = (text, side) => text.padEnd(75) + side;
+  const reply = [
+    "⏺ The login form is fixed.", "",
+    bubble("  All 42 tests pass", "╭──────────────╮"),
+    bubble("  on macOS.", "│ Suspicious?  │"),
+    bubble("", "╰──────────────╯"),
+  ];
+  assert.equal(c.result([...reply, ...below].join("\n")), "The login form is fixed. All 42 tests pass on macOS.");
+  // A long reply whose start has scrolled off the screen: its last paragraph, without rules.
+  assert.equal(c.result(["  Old text.", "", "  ────────", "  Shall I push it?", ...below].join("\n")), "Shall I push it?");
+  assert.equal(c.result(below.join("\n")), null);
+  assert.equal(c.question(reply.join("\n")), null);
+});
+
+test("a finished agent's own summary comes before its screen, unless it's from another state", async () => {
+  const screens = { t1: "Long reply.\n", t2: "From the screen.\n", t3: "Allow this edit?\n", t4: "" };
+  const statuses = {
+    t1: { state: "done", msg: "fixed the login form; tests pass" },
+    t2: { state: "working", msg: "running tests" },
+    t3: { state: "blocked", msg: "needs permission" },
+    t4: { state: "blocked", msg: "needs permission" },
+  };
+  const h = harness({ platform: "macos", screens, statuses });
+  const all = (status) => ["t1", "t2", "t3", "t4"].map((a, i) => h.agent(a, i < 2 ? status ?? "done" : status ?? "blocked"));
+  h.live.agents = all("working");
+  h.start();
+  h.live.agents = all();
+  await h.tick();
+  assert.deepEqual(h.ran.map((r) => r[7]), ["fixed the login form; tests pass", "Allow this edit?", "needs permission", "From the screen."]);
+});
+
+test("a finished agent's summary is waited for, and dropped when you look at the agent meanwhile", async () => {
+  const run = async (onSleep, statuses = { t1: { state: "done" } }) => {
+    const h = harness({ platform: "macos", screens: { t1: "From the screen.\n" }, statuses, onSleep });
+    h.live.agents = [h.agent("t1", "working")];
+    h.start();
+    h.live.agents = [h.agent("t1", "done")];
+    await h.tick();
+    return { said: h.ran.map((r) => r[7]), slept: h.slept.length };
+  };
+  const late = { t1: { state: "done" } };
+  assert.deepEqual(await run((n) => { if (n === 5) late.t1.msg = "pushed the fix"; }, late), { said: ["pushed the fix"], slept: 5 });
+  assert.deepEqual(await run(), { said: ["From the screen."], slept: 10 });
+  assert.deepEqual(await run((n, live) => { live.agents = [{ ...live.agents[0], status: "idle" }]; }), { said: [], slept: 1 });
 });
 
 test("a screen that can't be read leaves the message out", async () => {

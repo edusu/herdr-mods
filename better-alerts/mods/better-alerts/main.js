@@ -1,5 +1,5 @@
 // Better Alerts: a system notification when an agent needs you, or finishes while you aren't
-// looking at it, saying what it asked or how its reply began. Clicking one opens that agent and
+// looking at it, saying what it asked or what it did. Clicking one opens that agent and
 // brings Herdr forward. On Linux it hands the notification to notify-send; on macOS to its own
 // HerdrAlerts.app, or osascript until that's built. It draws nothing, so a layout runs it as an
 // empty floating block, and it never runs a program from render.
@@ -13,6 +13,8 @@ const DEFAULT_SETTINGS = { alerts: { blocked: true, done: true } };
 
 const BUSY = new Set(["working", "blocked"]);
 const CHECK_MS = 500;
+// An agent sends its summary of a turn 2 to 3 seconds after it reports "done".
+const SUMMARY_WAIT_MS = 5000;
 // How much of an agent's screen and history is read for its question or reply.
 const SCREEN_LINES = 80;
 
@@ -63,13 +65,13 @@ class BetterAlerts extends View {
       for (const problem of problems) console.warn(`better-alerts mod.json settings: ${problem}`);
       cx.notify();
     });
-    cx.timer.every(CHECK_MS, () => this.check());
+    cx.timer.every(CHECK_MS, (cx) => this.check(cx));
   }
 
   // Posts for each agent whose status changed since the last look, including a new agent's
   // first one. Agents already there when it starts count as seen, and a sub-agent posts
   // nothing, since its parent speaks for it.
-  check() {
+  check(cx) {
     const current = agents();
     const subAgents = new Set(terminals().filter((t) => t?.parent).map((t) => t.address));
     this.updateBadge(current, subAgents);
@@ -82,7 +84,7 @@ class BetterAlerts extends View {
       // Only needs-you and finished have a setting, so this also skips every other status.
       if (!this.settings.alerts[a.status]) continue;
       if (a.status === "done" && (!BUSY.has(before) || looking(a))) continue;
-      this.post(a);
+      cx.spawn((cx) => this.post(cx, a));
     }
     for (const address of this.seen.keys()) if (!live.has(address)) this.seen.delete(address);
   }
@@ -106,8 +108,28 @@ class BetterAlerts extends View {
     }
   }
 
-  async post(agent) {
-    const said = alert(agent, await this.screen(agent.address));
+  // The line the agent reported with its status, or nothing when it gave none or has moved on.
+  async reported(agent) {
+    try {
+      const got = await hc(["get", agent.address, "--json"]);
+      const status = got?.code === 0 ? JSON.parse(got.stdout).status : null;
+      return status?.state === agent.status ? status.msg : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async post(cx, agent) {
+    let reported = await this.reported(agent);
+    if (agent.status === "done") {
+      for (let waited = 0; !reported && waited < SUMMARY_WAIT_MS; waited += CHECK_MS) {
+        await cx.sleep(CHECK_MS);
+        // You looked at it, or it went back to work, while its summary was on its way.
+        if (agents().find((a) => a.address === agent.address)?.status !== "done") return;
+        reported = await this.reported(agent);
+      }
+    }
+    const said = alert(agent, await this.screen(agent.address), reported);
     const target = JSON.stringify({ terminal: agent.address });
     const args = this.platform === "macos"
       ? ["-c", MAC_SCRIPT, "sh", this.helper, said.title, said.tab, said.message, target]
