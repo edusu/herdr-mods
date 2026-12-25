@@ -63,7 +63,7 @@ export class Lists {
     const all = view.model;
     const pinned = view.groups.find((g) => g.id === "pinned");
     const pinList = pinned?.members.map((a) => a.address) ?? [];
-    order.push(...pinList);
+    if (pinned) order.push(...this.agents.unfolded(pinned).map((a) => a.address));
     const pins = new Set(pinList);
     const hasAgentTab = new Set(all.map((a) => a.tab));
     const agentsByTab = new Map();

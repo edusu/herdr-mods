@@ -64,6 +64,8 @@ The agents block is adapted from Herdr's shipped panel and keeps its pins, sub-a
 - **Grouped by main space** puts a worktree's agents with its main checkout's, under the main space's name. A worktree whose main space is not open groups under the repository's folder name. It needs the spaces block of this mod in the same layout; without it each space is its own group.
 - **Grouped by prefix** gathers names like `PR-12`, `INS-4` and `PLAT-work`, also after a folder as in `feature/INS-4`. It reads the worktree or space name first, then the tab name. Capitals need only the dash, lower case needs a number after it, so `pr-12` counts and `herdr-mods` does not. Everything else goes under **No prefix**, last.
 
+Click a group's header to fold it. The agent keys (`agent.select`, `agent.next`, `agent.prev`) count only the agents shown: those of a folded group come after all the others.
+
 Pinning an agent asks Herdr to keep the pin with the agent's terminal, so the pin shows in every Herdr window and on the phone, and ends with the agent. A sub-agent that has a pane of its own shows once, under its parent.
 
 ### Spaces and agents in one block

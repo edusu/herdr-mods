@@ -188,6 +188,20 @@ test("group by main space gathers worktrees under their main space", () => {
   assert.match(strings(find(tree, "ag-t2")), /PR-6/, "the row names its worktree");
 });
 
+test("agent keys skip a folded group's agents, except in the rail, which draws them", () => {
+  const { h, mod } = agents("parent");
+  mod.toggleFold("repo-repo1", cx);
+  mod.render(cx);
+  assert.deepEqual([...h.order], ["t3", "t4"]);
+  h.live.root = { id: "sidebar", size: { px: 60 } };
+  mod.render(cx);
+  assert.deepEqual([...h.order], ["t1", "t2", "t5", "t6", "t3", "t4"]);
+  h.live.root = null;
+  mod.toggleFold("repo-repo1", cx);
+  mod.render(cx);
+  assert.deepEqual([...h.order], ["t1", "t2", "t5", "t6", "t3", "t4"]);
+});
+
 test("group by prefix reads the space and tab names, with the rest last", () => {
   const { h, mod } = agents("prefix");
   const tree = mod.render(cx);

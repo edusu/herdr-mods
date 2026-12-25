@@ -408,7 +408,9 @@ export class Agents {
   render(opts = {}) {
     const t = theme();
     const view = opts.view ?? this.readView();
-    setAgentOrder(view.list.map((a) => a.address));
+    // The rail draws no groups, so nothing is folded away there.
+    const reachable = view.collapsed ? view.list : view.groups.flatMap((g) => this.unfolded(g));
+    setAgentOrder(reachable.map((a) => a.address));
     const rows = view.collapsed
       ? view.list.flatMap((a, i) => this.agentWithSubs(a, i, view, t))
       : view.groups.flatMap((group, index) => this.groupRows(group, index, view, t));
@@ -581,10 +583,13 @@ export class Agents {
       );
   }
 
+  // The members a group shows: none while it is folded.
+  unfolded(group) {
+    return this.folded.has(group.id) ? [] : group.members;
+  }
+
   groupRows(group, index, view, t) {
-    const members = this.folded.has(group.id)
-      ? []
-      : group.members.flatMap((a, i) => this.agentWithSubs(a, i, view, t));
+    const members = this.unfolded(group).flatMap((a, i) => this.agentWithSubs(a, i, view, t));
     return [this.groupHeader(group, index, view, t), ...members];
   }
 
